@@ -1,0 +1,9 @@
+{
+  "_comment": ["vm106 hosting config -- strict JSON, no yaml. Commit at repo root. MC 13187/13188."],
+  "name": "skolflykt",
+  "type": "static",
+  "root": "apps/skolflykt",
+  "title": "Skolflykt Obby 3D",
+  "description": "Ett webbaserat 3D-obby-spel: fly skolan, hoppa genom hindren och nå friheten. Spelas direkt i webbläsaren.",
+  "tags": ["game", "3d", "obby", "three.js"]
+}

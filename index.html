@@ -1,0 +1,2300 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Skolflykt Obby 3D</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;600;700;800&display=swap');
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #090d16;
+      font-family: 'Inter', sans-serif;
+      color: #f8fafc;
+    }
+
+    .font-game {
+      font-family: 'Fredoka', 'Inter', sans-serif;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    .skin-card {
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+      cursor: pointer;
+    }
+
+    .skin-card:hover {
+      transform: translateY(-3px);
+    }
+
+    .skin-card.selected-girl {
+      border-color: #f472b6;
+      background: linear-gradient(160deg, rgba(244, 114, 182, 0.22), rgba(15, 23, 42, 0.92));
+      box-shadow: 0 0 24px rgba(244, 114, 182, 0.32);
+    }
+
+    .skin-card.selected-boy {
+      border-color: #38bdf8;
+      background: linear-gradient(160deg, rgba(56, 189, 248, 0.22), rgba(15, 23, 42, 0.92));
+      box-shadow: 0 0 24px rgba(56, 189, 248, 0.32);
+    }
+
+    .btn-3d {
+      transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
+      box-shadow: 0 5px 0 rgba(15, 23, 42, 0.85), 0 10px 20px rgba(0, 0, 0, 0.35);
+    }
+
+    .btn-3d:hover {
+      filter: brightness(1.07);
+    }
+
+    .btn-3d:active {
+      transform: translateY(3px);
+      box-shadow: 0 2px 0 rgba(15, 23, 42, 0.85), 0 4px 10px rgba(0, 0, 0, 0.3);
+    }
+
+    .touch-btn {
+      background: rgba(15, 23, 42, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      touch-action: none;
+    }
+
+    .touch-btn:active,
+    .touch-btn.is-pressed {
+      transform: scale(0.94);
+      background: rgba(56, 189, 248, 0.38);
+      border-color: rgba(125, 211, 252, 0.8);
+    }
+
+    @keyframes pulseDanger {
+      0%, 100% { opacity: 0.25; }
+      50% { opacity: 0.65; }
+    }
+
+    .chase-vignette {
+      animation: pulseDanger 0.75s infinite ease-in-out;
+      background: radial-gradient(circle, transparent 48%, rgba(239, 68, 68, 0.42) 100%);
+    }
+  </style>
+</head>
+<body>
+  <!-- Huvudcanvas för 3D-skolan -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Jaktvarning längs kanterna när lärare jagar -->
+  <div id="chase-overlay" class="pointer-events-none fixed inset-0 z-10 hidden chase-vignette"></div>
+
+  <!-- Topp-HUD under spelet -->
+  <div id="hud" class="pointer-events-none fixed top-0 left-0 right-0 z-20 hidden p-2.5 sm:p-4">
+    <div class="max-w-6xl mx-auto flex flex-wrap items-start justify-between gap-2">
+      <!-- Vänster: Skin, nivå, fördelar & uppgiftsstatus -->
+      <div class="glass-panel rounded-2xl px-3.5 py-2.5 flex flex-col gap-1.5 min-w-[215px]">
+        <div class="flex items-center justify-between gap-3">
+          <span id="hud-skin-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30">
+            Skin: Kille
+          </span>
+          <span id="hud-level" class="text-xs sm:text-sm font-extrabold text-amber-300">
+            Nivå 1 / 6
+          </span>
+        </div>
+        <div class="flex items-center gap-3 text-xs text-slate-200">
+          <span>Område: <strong id="hud-zone" class="text-white">Korridor</strong></span>
+          <span>Uppgifter: <strong id="hud-tasks" class="text-emerald-300">0/6</strong></span>
+        </div>
+        <div class="flex items-center justify-between gap-2 text-xs text-slate-300">
+          <span>Fördel: <strong id="hud-perk" class="text-cyan-300">Ingen aktiv</strong></span>
+          <span id="hud-shield" class="text-sky-300 font-semibold hidden">Sköld aktiv</span>
+        </div>
+        <!-- Energimätare -->
+        <div class="w-full bg-slate-800/90 h-2.5 rounded-full overflow-hidden border border-white/10 mt-0.5">
+          <div id="stamina-bar" class="h-full bg-gradient-to-r from-emerald-400 via-teal-300 to-sky-400 transition-all duration-100" style="width: 100%"></div>
+        </div>
+      </div>
+
+      <!-- Mitten: Tid & statusmeddelande -->
+      <div class="flex flex-col items-center gap-1.5 mx-auto sm:mx-0">
+        <div class="glass-panel rounded-2xl px-4 py-2 flex items-center gap-4">
+          <div class="text-center">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Tid</div>
+            <div id="hud-time" class="font-game text-lg sm:text-xl font-bold text-white leading-none">00:00.0</div>
+          </div>
+          <div class="h-7 w-px bg-slate-700"></div>
+          <div class="text-center">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Fångad</div>
+            <div id="hud-caught" class="font-game text-lg sm:text-xl font-bold text-rose-400 leading-none">0</div>
+          </div>
+        </div>
+        <div id="status-banner" class="glass-panel rounded-xl px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-amber-200 text-center max-w-md">
+          Spring genom korridorer &amp; skolrum, plocka fördelar och lös uppgifter!
+        </div>
+      </div>
+
+      <!-- Höger: Snabbknappar -->
+      <div class="pointer-events-auto flex items-center gap-2 ml-auto">
+        <button id="btn-interact-hud" type="button" class="btn-3d bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs px-3 py-2 rounded-xl hidden">
+          Lös uppgift [E]
+        </button>
+        <button id="btn-respawn" type="button" class="btn-3d glass-panel hover:bg-slate-800 text-slate-100 font-semibold text-xs px-3 py-2 rounded-xl">
+          Checkpoint
+        </button>
+        <button id="btn-sound" type="button" class="btn-3d glass-panel hover:bg-slate-800 text-slate-100 font-semibold text-xs px-3 py-2 rounded-xl">
+          Ljud: På
+        </button>
+        <button id="btn-menu" type="button" class="btn-3d glass-panel hover:bg-slate-800 text-slate-100 font-semibold text-xs px-3 py-2 rounded-xl">
+          Meny
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Uppgiftsmodal när spelaren löser skoluppgifter -->
+  <div id="task-modal" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+    <div class="glass-panel rounded-3xl max-w-md w-full p-5 sm:p-6 border border-amber-400/35">
+      <div class="flex items-center justify-between gap-2 mb-2">
+        <span id="task-category" class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300">
+          Skoluppgift
+        </span>
+        <button id="btn-task-close" type="button" class="text-slate-400 hover:text-white text-sm font-bold px-2 py-1 rounded-lg">
+          Stäng [Esc]
+        </button>
+      </div>
+      <h3 id="task-title" class="font-game text-xl sm:text-2xl font-bold text-white mb-1.5">Uppgift</h3>
+      <p id="task-prompt" class="text-sm text-slate-200 mb-4">Lös uppgiften för att öppna säkerhetsgrinden.</p>
+
+      <div id="task-choices" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3"></div>
+
+      <div id="task-action-wrap" class="hidden mb-3">
+        <button id="btn-task-complete" type="button" class="btn-3d w-full bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950 font-extrabold py-3 px-4 rounded-2xl text-sm">
+          Slutför uppgiften och lås upp grind
+        </button>
+      </div>
+
+      <div id="task-feedback" class="min-h-[20px] text-xs font-semibold text-rose-300"></div>
+    </div>
+  </div>
+
+  <!-- Pekkontroller för mobil/surfplatta -->
+  <div id="touch-controls" class="pointer-events-none fixed bottom-4 left-4 right-4 z-20 hidden justify-between items-end">
+    <!-- Vänster: Riktning -->
+    <div class="pointer-events-auto grid grid-cols-3 gap-2 w-36 h-36">
+      <div></div>
+      <button id="touch-up" type="button" class="touch-btn rounded-2xl flex items-center justify-center text-xl font-bold text-white">▲</button>
+      <div></div>
+      <button id="touch-left" type="button" class="touch-btn rounded-2xl flex items-center justify-center text-xl font-bold text-white">◀</button>
+      <button id="touch-down" type="button" class="touch-btn rounded-2xl flex items-center justify-center text-xl font-bold text-white">▼</button>
+      <button id="touch-right" type="button" class="touch-btn rounded-2xl flex items-center justify-center text-xl font-bold text-white">▶</button>
+    </div>
+
+    <!-- Höger: Uppgift, Sprint & Hopp -->
+    <div class="pointer-events-auto flex flex-col gap-2.5 items-end">
+      <button id="touch-task" type="button" class="touch-btn rounded-2xl px-4 h-12 flex items-center justify-center font-extrabold text-xs text-amber-300">
+        UPPGIFT [E]
+      </button>
+      <div class="flex gap-2.5">
+        <button id="touch-sprint" type="button" class="touch-btn rounded-2xl px-4 h-14 flex items-center justify-center font-bold text-xs text-sky-300">
+          SPRINT
+        </button>
+        <button id="touch-jump" type="button" class="touch-btn rounded-2xl px-5 h-14 flex items-center justify-center font-extrabold text-sm text-emerald-300">
+          HOPPA
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Start- och skinvalsmeny -->
+  <div id="start-modal" class="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-md overflow-y-auto">
+    <div class="glass-panel rounded-3xl max-w-3xl w-full p-5 sm:p-7 my-auto">
+      <div class="text-center mb-5">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-300/30 text-amber-300 text-xs font-bold mb-2">
+          3D KORRIDORER, SKOLRUM &amp; UPPGIFTER
+        </div>
+        <h1 class="font-game text-3xl sm:text-5xl font-bold tracking-tight bg-gradient-to-r from-sky-300 via-white to-pink-300 bg-clip-text text-transparent">
+          Skolflykt Obby 3D
+        </h1>
+        <p class="text-slate-300 text-xs sm:text-sm mt-2 max-w-xl mx-auto">
+          Spring genom korridorer och skolrum, plocka fördelar, lös uppgifter vid säkerhetsgrindarna och undvik att bli tagen av jagande lärare!
+        </p>
+      </div>
+
+      <!-- Skinval: Tjej vs Kille -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4 mb-5">
+        <!-- Tjej -->
+        <div id="skin-girl" role="button" tabindex="0" aria-pressed="false" class="skin-card glass-panel rounded-2xl p-4 border-2 border-slate-700/80">
+          <div class="flex items-center justify-between mb-2">
+            <span class="font-game text-xl font-bold text-pink-300">Tjej</span>
+            <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-pink-500/20 text-pink-200 border border-pink-400/30">
+              Smidig &amp; Tyst
+            </span>
+          </div>
+          <p class="text-xs text-slate-300 mb-3">
+            Lätt och vig med rosa jacka och ryggsäck – byggd för hopp och smygande.
+          </p>
+          <div class="space-y-1.5 text-xs">
+            <div class="flex items-start gap-2 text-emerald-300">
+              <span class="font-bold">+</span>
+              <span><strong>Dubbelhopp</strong> i luften för höga hinder &amp; plattformar.</span>
+            </div>
+            <div class="flex items-start gap-2 text-emerald-300">
+              <span class="font-bold">+</span>
+              <span><strong>Tystare steg</strong> som gör det svårare för lärare att upptäcka dig.</span>
+            </div>
+            <div class="flex items-start gap-2 text-rose-300">
+              <span class="font-bold">-</span>
+              <span>Något lägre topphastighet och långsammare energiåterhämtning.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Kille -->
+        <div id="skin-boy" role="button" tabindex="0" aria-pressed="true" class="skin-card selected-boy glass-panel rounded-2xl p-4 border-2 border-sky-400">
+          <div class="flex items-center justify-between mb-2">
+            <span class="font-game text-xl font-bold text-sky-300">Kille</span>
+            <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-400/30">
+              Snabb &amp; Uthållig
+            </span>
+          </div>
+          <p class="text-xs text-slate-300 mb-3">
+            Sportig löpare i blå hoodie – byggd för hög fart och snabb återhämtning.
+          </p>
+          <div class="space-y-1.5 text-xs">
+            <div class="flex items-start gap-2 text-emerald-300">
+              <span class="font-bold">+</span>
+              <span><strong>Snabbare löphastighet</strong> både vid vanlig löpning och sprint.</span>
+            </div>
+            <div class="flex items-start gap-2 text-emerald-300">
+              <span class="font-bold">+</span>
+              <span><strong>Snabbare energiåterhämtning</strong> så du kan sprinta oftare.</span>
+            </div>
+            <div class="flex items-start gap-2 text-rose-300">
+              <span class="font-bold">-</span>
+              <span>Endast <strong>enkelhopp</strong> och något mer hörbara steg för lärare.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Kontroller & tips -->
+      <div class="bg-slate-900/75 border border-slate-800 rounded-2xl p-3.5 mb-5 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">
+        <div><strong class="text-white">Flytta:</strong> WASD / Piltangenter</div>
+        <div><strong class="text-white">Hoppa:</strong> Mellanslag</div>
+        <div><strong class="text-white">Sprint:</strong> Shift</div>
+        <div><strong class="text-white">Uppgift:</strong> E / Klicka</div>
+        <div><strong class="text-white">Kamera:</strong> Dra med mus/finger</div>
+      </div>
+
+      <!-- Startknappar -->
+      <div class="flex flex-col sm:flex-row items-center justify-center gap-3">
+        <button id="btn-start" type="button" class="btn-3d w-full sm:w-auto bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 text-slate-950 font-extrabold text-base px-8 py-3.5 rounded-2xl cursor-pointer">
+          Starta flykten
+        </button>
+        <button id="btn-start-boy" type="button" class="btn-3d w-full sm:w-auto bg-gradient-to-r from-sky-500 to-blue-500 text-white font-extrabold text-sm px-5 py-3.5 rounded-2xl cursor-pointer">
+          Spela som Kille direkt
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Vinst- / Slutskärm -->
+  <div id="win-modal" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div class="glass-panel rounded-3xl max-w-md w-full p-6 text-center border border-emerald-400/40">
+      <div class="inline-block px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold mb-2">
+        UTGÅNGEN NÅDD!
+      </div>
+      <h2 class="font-game text-3xl font-bold text-white mb-2">Du rymde från skolan!</h2>
+      <p class="text-sm text-slate-300 mb-5">
+        Snyggt jobbat! Du klarade korridorerna, skolrummen, uppgifterna och lärarna.
+      </p>
+      <div class="grid grid-cols-3 gap-2.5 bg-slate-900/80 rounded-2xl p-3.5 mb-5 border border-white/10">
+        <div>
+          <div class="text-[11px] text-slate-400">Sluttid</div>
+          <div id="win-time" class="font-game text-lg font-bold text-emerald-300">00:00.0</div>
+        </div>
+        <div>
+          <div class="text-[11px] text-slate-400">Uppgifter</div>
+          <div id="win-tasks" class="font-game text-lg font-bold text-amber-300">6/6</div>
+        </div>
+        <div>
+          <div class="text-[11px] text-slate-400">Fångad</div>
+          <div id="win-caught" class="font-game text-lg font-bold text-rose-300">0</div>
+        </div>
+      </div>
+      <button id="btn-play-again" type="button" class="btn-3d w-full bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-extrabold py-3.5 px-6 rounded-2xl cursor-pointer">
+        Spela igen
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // --- DOM-REFERENSER ---
+      const canvas = document.getElementById('game-canvas');
+      const hudEl = document.getElementById('hud');
+      const startModal = document.getElementById('start-modal');
+      const winModal = document.getElementById('win-modal');
+      const taskModal = document.getElementById('task-modal');
+      const chaseOverlay = document.getElementById('chase-overlay');
+      const touchControlsEl = document.getElementById('touch-controls');
+
+      const skinGirlCard = document.getElementById('skin-girl');
+      const skinBoyCard = document.getElementById('skin-boy');
+      const btnStart = document.getElementById('btn-start');
+      const btnStartBoy = document.getElementById('btn-start-boy');
+      const btnPlayAgain = document.getElementById('btn-play-again');
+      const btnRespawn = document.getElementById('btn-respawn');
+      const btnSound = document.getElementById('btn-sound');
+      const btnMenu = document.getElementById('btn-menu');
+      const btnInteractHud = document.getElementById('btn-interact-hud');
+
+      const hudSkinBadge = document.getElementById('hud-skin-badge');
+      const hudLevel = document.getElementById('hud-level');
+      const hudZone = document.getElementById('hud-zone');
+      const hudTasks = document.getElementById('hud-tasks');
+      const hudPerk = document.getElementById('hud-perk');
+      const hudShield = document.getElementById('hud-shield');
+      const hudTime = document.getElementById('hud-time');
+      const hudCaught = document.getElementById('hud-caught');
+      const staminaBar = document.getElementById('stamina-bar');
+      const statusBanner = document.getElementById('status-banner');
+
+      const taskCategoryEl = document.getElementById('task-category');
+      const taskTitleEl = document.getElementById('task-title');
+      const taskPromptEl = document.getElementById('task-prompt');
+      const taskChoicesEl = document.getElementById('task-choices');
+      const taskActionWrapEl = document.getElementById('task-action-wrap');
+      const btnTaskComplete = document.getElementById('btn-task-complete');
+      const btnTaskClose = document.getElementById('btn-task-close');
+      const taskFeedbackEl = document.getElementById('task-feedback');
+
+      // --- KONSTANTER & SKIN-DATA ---
+      const CORRIDOR_HALF_W = 5.6;
+      const CORRIDOR_HEIGHT = 7.4;
+      const TOTAL_LEVELS = 6;
+      const EXIT_Z = -352;
+
+      const SKINS = {
+        girl: {
+          id: 'girl',
+          label: 'Tjej',
+          badgeClass: 'text-xs font-bold px-2.5 py-0.5 rounded-full bg-pink-500/20 text-pink-200 border border-pink-400/40',
+          walkSpeed: 8.6,
+          sprintSpeed: 12.8,
+          jumpVelocity: 11.4,
+          maxJumps: 2,
+          staminaDrain: 24,
+          staminaRegen: 17,
+          noiseMultiplier: 0.52,
+          shirtColor: 0xf472b6,
+          accentColor: 0xfbcfe8,
+          pantsColor: 0x1e293b,
+          hairColor: 0x7c2d12,
+          hasSkirt: true
+        },
+        boy: {
+          id: 'boy',
+          label: 'Kille',
+          badgeClass: 'text-xs font-bold px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-400/40',
+          walkSpeed: 10.2,
+          sprintSpeed: 15.2,
+          jumpVelocity: 11.2,
+          maxJumps: 1,
+          staminaDrain: 21,
+          staminaRegen: 30,
+          noiseMultiplier: 1.05,
+          shirtColor: 0x38bdf8,
+          accentColor: 0xe0f2fe,
+          pantsColor: 0x1e3a8a,
+          hairColor: 0x451a03,
+          hasSkirt: false
+        }
+      };
+
+      // --- LJUDMOTOR (TONE.JS) ---
+      let soundEnabled = true;
+      let audioReady = false;
+      let stepSynth = null;
+      let jumpSynth = null;
+      let alertSynth = null;
+      let rewardSynth = null;
+      let lastStepTime = 0;
+
+      async function initAudio() {
+        if (!soundEnabled || typeof Tone === 'undefined') return;
+        try {
+          if (!audioReady) {
+            await Tone.start();
+            stepSynth = new Tone.MembraneSynth({
+              pitchDecay: 0.02,
+              octaves: 2,
+              envelope: { attack: 0.001, decay: 0.06, sustain: 0, release: 0.04 }
+            }).toDestination();
+            stepSynth.volume.value = -22;
+
+            jumpSynth = new Tone.Synth({
+              oscillator: { type: 'triangle' },
+              envelope: { attack: 0.005, decay: 0.12, sustain: 0, release: 0.08 }
+            }).toDestination();
+            jumpSynth.volume.value = -14;
+
+            alertSynth = new Tone.SawtoothSynth({
+              envelope: { attack: 0.01, decay: 0.18, sustain: 0.05, release: 0.12 }
+            }).toDestination();
+            alertSynth.volume.value = -13;
+
+            rewardSynth = new Tone.PolySynth(Tone.Synth, {
+              envelope: { attack: 0.01, decay: 0.14, sustain: 0.05, release: 0.15 }
+            }).toDestination();
+            rewardSynth.volume.value = -12;
+
+            audioReady = true;
+          }
+        } catch (_err) {
+          // Ignorera ljudfel om webbläsaren blockerar ljud
+        }
+      }
+
+      function playStepSound(isSprinting) {
+        if (!soundEnabled || !audioReady || !stepSynth) return;
+        const now = performance.now();
+        const interval = isSprinting ? 240 : 340;
+        if (now - lastStepTime < interval) return;
+        lastStepTime = now;
+        try {
+          stepSynth.triggerAttackRelease(isSprinting ? 'C2' : 'A1', '32n');
+        } catch (_e) {}
+      }
+
+      function playJumpSound(isDouble) {
+        if (!soundEnabled || !audioReady || !jumpSynth) return;
+        try {
+          jumpSynth.triggerAttackRelease(isDouble ? 'G4' : 'D4', '16n');
+        } catch (_e) {}
+      }
+
+      function playAlertSound() {
+        if (!soundEnabled || !audioReady || !alertSynth) return;
+        try {
+          alertSynth.triggerAttackRelease('A4', '16n');
+        } catch (_e) {}
+      }
+
+      function playRewardSound() {
+        if (!soundEnabled || !audioReady || !rewardSynth) return;
+        try {
+          rewardSynth.triggerAttackRelease(['C5', 'E5', 'G5'], '16n');
+        } catch (_e) {}
+      }
+
+      // --- SPELTILLSTÅND ---
+      const state = {
+        mode: 'menu', // 'menu' | 'playing' | 'task' | 'won'
+        skinId: 'boy',
+        level: 1,
+        zoneName: 'Entrékorridoren',
+        elapsed: 0,
+        caughtCount: 0,
+        stamina: 100,
+        checkpoint: new THREE.Vector3(0, 0, -4),
+        perkType: null, // 'speed' | 'stealth' | 'jump' | null
+        perkTimer: 0,
+        hasShield: false,
+        invulnTimer: 0,
+        alertCooldown: 0,
+        activeTask: null,
+        bannerTimer: 0
+      };
+
+      function setBanner(text, duration = 3.2) {
+        statusBanner.textContent = text;
+        state.bannerTimer = duration;
+      }
+
+      // --- THREE.JS SCEN, KAMERA & RENDERARE ---
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x090d16);
+      scene.fog = new THREE.FogExp2(0x090d16, 0.011);
+
+      const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 220);
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      // Belysning
+      const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.95);
+      hemiLight.position.set(0, 20, 0);
+      scene.add(hemiLight);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 1.05);
+      dirLight.position.set(14, 26, 12);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.width = 1024;
+      dirLight.shadow.mapSize.height = 1024;
+      dirLight.shadow.camera.near = 2;
+      dirLight.shadow.camera.far = 95;
+      const dCam = 26;
+      dirLight.shadow.camera.left = -dCam;
+      dirLight.shadow.camera.right = dCam;
+      dirLight.shadow.camera.top = dCam;
+      dirLight.shadow.camera.bottom = -dCam;
+      scene.add(dirLight);
+      scene.add(dirLight.target);
+
+      const worldGroup = new THREE.Group();
+      scene.add(worldGroup);
+
+      // --- SPELARE & 3D-SKIN ---
+      const player = {
+        pos: new THREE.Vector3(0, 0, -4),
+        vel: new THREE.Vector3(0, 0, 0),
+        yaw: Math.PI, // Tittar mot -Z (framåt i korridoren)
+        radius: 0.45,
+        height: 1.75,
+        onGround: false,
+        jumpsUsed: 0,
+        animTime: 0,
+        group: new THREE.Group(),
+        leftLeg: null,
+        rightLeg: null,
+        leftArm: null,
+        rightArm: null,
+        shieldMesh: null
+      };
+      scene.add(player.group);
+
+      function rebuildPlayerMesh(skinId) {
+        const skin = SKINS[skinId] || SKINS.boy;
+        while (player.group.children.length > 0) {
+          player.group.remove(player.group.children[0]);
+        }
+
+        const shirtMat = new THREE.MeshStandardMaterial({ color: skin.shirtColor, roughness: 0.55 });
+        const accentMat = new THREE.MeshStandardMaterial({ color: skin.accentColor, roughness: 0.45 });
+        const pantsMat = new THREE.MeshStandardMaterial({ color: skin.pantsColor, roughness: 0.7 });
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.6 });
+        const hairMat = new THREE.MeshStandardMaterial({ color: skin.hairColor, roughness: 0.75 });
+
+        // Bål / tröja
+        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.72, 0.38), shirtMat);
+        torso.position.set(0, 1.02, 0);
+        torso.castShadow = true;
+        player.group.add(torso);
+
+        // Detaljrand / hoodie-snöre
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 0.4), accentMat);
+        stripe.position.set(0, 1.18, 0);
+        player.group.add(stripe);
+
+        // Ryggsäck på ryggen (+Z är bakåt när spelaren tittar mot -Z)
+        const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.56, 0.22), accentMat);
+        backpack.position.set(0, 1.04, 0.28);
+        backpack.castShadow = true;
+        player.group.add(backpack);
+
+        // Huvud och hår
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.54, 0.54), skinMat);
+        head.position.set(0, 1.66, 0);
+        head.castShadow = true;
+        player.group.add(head);
+
+        const hair = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.22, 0.58), hairMat);
+        hair.position.set(0, 1.92, 0.02);
+        hair.castShadow = true;
+        player.group.add(hair);
+
+        if (skin.id === 'girl') {
+          const ponytail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.24), hairMat);
+          ponytail.position.set(0, 1.72, 0.38);
+          player.group.add(ponytail);
+        } else {
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.68), accentMat);
+          cap.position.set(0, 1.98, -0.05);
+          player.group.add(cap);
+        }
+
+        // Ögon (pekar mot -Z)
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+        const leftEye = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.04), eyeMat);
+        leftEye.position.set(-0.13, 1.68, -0.27);
+        const rightEye = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.04), eyeMat);
+        rightEye.position.set(0.13, 1.68, -0.27);
+        player.group.add(leftEye, rightEye);
+
+        // Vänster & höger ben
+        const leftLegPivot = new THREE.Group();
+        leftLegPivot.position.set(-0.17, 0.66, 0);
+        const lLeg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.66, 0.28), pantsMat);
+        lLeg.position.set(0, -0.33, 0);
+        lLeg.castShadow = true;
+        leftLegPivot.add(lLeg);
+        player.group.add(leftLegPivot);
+        player.leftLeg = leftLegPivot;
+
+        const rightLegPivot = new THREE.Group();
+        rightLegPivot.position.set(0.17, 0.66, 0);
+        const rLeg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.66, 0.28), pantsMat);
+        rLeg.position.set(0, -0.33, 0);
+        rLeg.castShadow = true;
+        rightLegPivot.add(rLeg);
+        player.group.add(rightLegPivot);
+        player.rightLeg = rightLegPivot;
+
+        // Vänster & höger arm
+        const leftArmPivot = new THREE.Group();
+        leftArmPivot.position.set(-0.45, 1.32, 0);
+        const lArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.58, 0.22), shirtMat);
+        lArm.position.set(0, -0.26, 0);
+        lArm.castShadow = true;
+        leftArmPivot.add(lArm);
+        player.group.add(leftArmPivot);
+        player.leftArm = leftArmPivot;
+
+        const rightArmPivot = new THREE.Group();
+        rightArmPivot.position.set(0.45, 1.32, 0);
+        const rArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.58, 0.22), shirtMat);
+        rArm.position.set(0, -0.26, 0);
+        rArm.castShadow = true;
+        rightArmPivot.add(rArm);
+        player.group.add(rightArmPivot);
+        player.rightArm = rightArmPivot;
+
+        // Energisköld runt spelaren
+        const shieldGeo = new THREE.SphereGeometry(1.15, 20, 16);
+        const shieldMat = new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.24,
+          wireframe: true
+        });
+        player.shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
+        player.shieldMesh.position.set(0, 1.05, 0);
+        player.shieldMesh.visible = state.hasShield;
+        player.group.add(player.shieldMesh);
+      }
+
+      function applySkinSelection(skinId) {
+        const chosen = skinId === 'girl' ? 'girl' : 'boy';
+        state.skinId = chosen;
+        const skin = SKINS[chosen];
+
+        const isGirl = chosen === 'girl';
+        skinGirlCard.classList.toggle('selected-girl', isGirl);
+        skinGirlCard.classList.toggle('border-pink-400', isGirl);
+        skinGirlCard.classList.toggle('border-slate-700/80', !isGirl);
+        skinGirlCard.setAttribute('aria-pressed', String(isGirl));
+
+        skinBoyCard.classList.toggle('selected-boy', !isGirl);
+        skinBoyCard.classList.toggle('border-sky-400', !isGirl);
+        skinBoyCard.classList.toggle('border-slate-700/80', isGirl);
+        skinBoyCard.setAttribute('aria-pressed', String(!isGirl));
+
+        hudSkinBadge.textContent = `Skin: ${skin.label}`;
+        hudSkinBadge.className = skin.badgeClass;
+
+        rebuildPlayerMesh(chosen);
+      }
+
+      skinGirlCard.addEventListener('click', () => applySkinSelection('girl'));
+      skinGirlCard.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          applySkinSelection('girl');
+        }
+      });
+
+      skinBoyCard.addEventListener('click', () => applySkinSelection('boy'));
+      skinBoyCard.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          applySkinSelection('boy');
+        }
+      });
+
+      // --- BANBYGGNAD: KORRIDORER, GENOMGÅNGSRUM, HINDER, FÖRDELAR, UPPGIFTER & LÄRARE ---
+      const solidBoxes = []; // { minX, maxX, minY, maxY, minZ, maxZ, mesh, moving }
+      const movingPlatforms = [];
+      const hazards = [];
+      const checkpoints = [];
+      const pickups = [];
+      const schoolTasks = [];
+      const taskGates = new Map(); // gateId -> { mesh, barrierBox, unlocked, label }
+      const teachers = [];
+      const roomZones = []; // { name, minX, maxX, minZ, maxZ }
+
+      function clearWorld() {
+        while (worldGroup.children.length > 0) {
+          worldGroup.remove(worldGroup.children[0]);
+        }
+        solidBoxes.length = 0;
+        movingPlatforms.length = 0;
+        hazards.length = 0;
+        checkpoints.length = 0;
+        pickups.length = 0;
+        schoolTasks.length = 0;
+        taskGates.clear();
+        teachers.length = 0;
+        roomZones.length = 0;
+      }
+
+      function addWallBox({ x, y, z, w, h, d, color = 0x334155, roughness = 0.65, receiveShadow = true, castShadow = true }) {
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(w, h, d),
+          new THREE.MeshStandardMaterial({ color, roughness })
+        );
+        mesh.position.set(x, y, z);
+        mesh.receiveShadow = receiveShadow;
+        mesh.castShadow = castShadow;
+        worldGroup.add(mesh);
+
+        solidBoxes.push({
+          minX: x - w / 2,
+          maxX: x + w / 2,
+          minY: y - h / 2,
+          maxY: y + h / 2,
+          minZ: z - d / 2,
+          maxZ: z + d / 2,
+          mesh
+        });
+        return mesh;
+      }
+
+      function addPlatform({ x, y, z, w, h, d, color = 0x0ea5e9, moving = null }) {
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(w, h, d),
+          new THREE.MeshStandardMaterial({ color, roughness: 0.42 })
+        );
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        worldGroup.add(mesh);
+
+        const box = {
+          minX: x - w / 2,
+          maxX: x + w / 2,
+          minY: y - h / 2,
+          maxY: y + h / 2,
+          minZ: z - d / 2,
+          maxZ: z + d / 2,
+          w,
+          h,
+          d,
+          mesh,
+          moving,
+          prevX: x,
+          prevZ: z
+        };
+        solidBoxes.push(box);
+        if (moving) movingPlatforms.push(box);
+        return box;
+      }
+
+      function addHazard({ x, y, z, w, h, d, color = 0xef4444 }) {
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(w, h, d),
+          new THREE.MeshStandardMaterial({
+            color,
+            emissive: color,
+            emissiveIntensity: 0.35,
+            roughness: 0.3
+          })
+        );
+        mesh.position.set(x, y, z);
+        mesh.receiveShadow = true;
+        worldGroup.add(mesh);
+
+        hazards.push({
+          minX: x - w / 2,
+          maxX: x + w / 2,
+          minY: y - h / 2,
+          maxY: y + h / 2,
+          minZ: z - d / 2,
+          maxZ: z + d / 2,
+          mesh
+        });
+      }
+
+      function addCheckpoint({ id, x, y, z, zone, label }) {
+        const pad = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.15, 1.25, 0.14, 24),
+          new THREE.MeshStandardMaterial({
+            color: 0x38bdf8,
+            emissive: 0x0284c7,
+            emissiveIntensity: 0.45,
+            roughness: 0.3
+          })
+        );
+        pad.position.set(x, y + 0.07, z);
+        pad.receiveShadow = true;
+        worldGroup.add(pad);
+
+        checkpoints.push({
+          id,
+          pos: new THREE.Vector3(x, y, z),
+          zone,
+          label,
+          activated: id === 1,
+          pad
+        });
+      }
+
+      function addPickup({ type, x, y, z, label, color }) {
+        const group = new THREE.Group();
+        group.position.set(x, y + 0.95, z);
+
+        const core = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.45, 0),
+          new THREE.MeshStandardMaterial({
+            color,
+            emissive: color,
+            emissiveIntensity: 0.5,
+            roughness: 0.25
+          })
+        );
+        core.castShadow = true;
+        group.add(core);
+
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.62, 0.05, 10, 28),
+          new THREE.MeshBasicMaterial({ color })
+        );
+        group.add(ring);
+
+        worldGroup.add(group);
+        pickups.push({ type, x, y, z, label, group, core, ring, collected: false, respawnTimer: 0 });
+      }
+
+      function addSchoolTask({ id, type, category, title, prompt, choices = [], correctIndex = 0, x, y, z, unlocksGateId, color = 0xfbbf24 }) {
+        const group = new THREE.Group();
+        group.position.set(x, y, z);
+
+        const base = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.1, 1.2, 0.16, 20),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 })
+        );
+        base.position.y = 0.08;
+        group.add(base);
+
+        const pedestal = new THREE.Mesh(
+          new THREE.BoxGeometry(0.7, 1.15, 0.7),
+          new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4 })
+        );
+        pedestal.position.y = 0.65;
+        pedestal.castShadow = true;
+        group.add(pedestal);
+
+        const beacon = new THREE.Mesh(
+          new THREE.BoxGeometry(0.55, 0.55, 0.55),
+          new THREE.MeshStandardMaterial({
+            color,
+            emissive: color,
+            emissiveIntensity: 0.6,
+            roughness: 0.2
+          })
+        );
+        beacon.position.y = 1.55;
+        group.add(beacon);
+
+        worldGroup.add(group);
+        schoolTasks.push({
+          id,
+          type,
+          category,
+          title,
+          prompt,
+          choices,
+          correctIndex,
+          x,
+          y,
+          z,
+          unlocksGateId,
+          solved: false,
+          cooldown: 0,
+          group,
+          beacon
+        });
+      }
+
+      function addTaskGate({ z, gateId, label }) {
+        const gateGroup = new THREE.Group();
+        gateGroup.position.set(0, 0, z);
+
+        const leftPillar = new THREE.Mesh(
+          new THREE.BoxGeometry(0.6, 4.2, 0.6),
+          new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 })
+        );
+        leftPillar.position.set(-CORRIDOR_HALF_W + 0.3, 2.1, 0);
+        leftPillar.castShadow = true;
+        gateGroup.add(leftPillar);
+
+        const rightPillar = new THREE.Mesh(
+          new THREE.BoxGeometry(0.6, 4.2, 0.6),
+          new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 })
+        );
+        rightPillar.position.set(CORRIDOR_HALF_W - 0.3, 2.1, 0);
+        rightPillar.castShadow = true;
+        gateGroup.add(rightPillar);
+
+        const spanW = CORRIDOR_HALF_W * 2 - 1.2;
+        const barrierMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(spanW, 3.6, 0.28),
+          new THREE.MeshStandardMaterial({
+            color: 0xef4444,
+            emissive: 0xdc2626,
+            emissiveIntensity: 0.45,
+            transparent: true,
+            opacity: 0.65
+          })
+        );
+        barrierMesh.position.set(0, 1.8, 0);
+        gateGroup.add(barrierMesh);
+
+        worldGroup.add(gateGroup);
+
+        const barrierBox = {
+          minX: -spanW / 2,
+          maxX: spanW / 2,
+          minY: 0,
+          maxY: 3.8,
+          minZ: z - 0.25,
+          maxZ: z + 0.25,
+          active: true
+        };
+
+        taskGates.set(gateId, {
+          gateId,
+          label,
+          group: gateGroup,
+          barrierMesh,
+          barrierBox,
+          unlocked: false
+        });
+      }
+
+      function addTeacher({ x, z, patrolAxis = 'x', patrolMin = -4, patrolMax = 4, speed = 2.6, chaseSpeed = 6.2, sightRange = 11.5, name = 'Lärare' }) {
+        const group = new THREE.Group();
+        group.position.set(x, 0, z);
+
+        const coatMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.55 });
+        const trouserMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.7 });
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.6 });
+        const glassesMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.35 });
+
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.92, 0.44), coatMat);
+        body.position.y = 1.06;
+        body.castShadow = true;
+        group.add(body);
+
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.56), skinMat);
+        head.position.y = 1.82;
+        head.castShadow = true;
+        group.add(head);
+
+        const glasses = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.14, 0.08), glassesMat);
+        glasses.position.set(0, 1.84, -0.29);
+        group.add(glasses);
+
+        const lLeg = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.62, 0.28), trouserMat);
+        lLeg.position.set(-0.18, 0.31, 0);
+        lLeg.castShadow = true;
+        group.add(lLeg);
+
+        const rLeg = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.62, 0.28), trouserMat);
+        rLeg.position.set(0.18, 0.31, 0);
+        rLeg.castShadow = true;
+        group.add(rLeg);
+
+        // Synfältkon på marken
+        const coneGeo = new THREE.ConeGeometry(3.4, sightRange, 18, 1, true);
+        coneGeo.rotateX(Math.PI / 2);
+        coneGeo.translate(0, 0, -sightRange / 2);
+        const coneMat = new THREE.MeshBasicMaterial({
+          color: 0xfbbf24,
+          transparent: true,
+          opacity: 0.14,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
+        const visionCone = new THREE.Mesh(coneGeo, coneMat);
+        visionCone.position.set(0, 0.08, 0);
+        group.add(visionCone);
+
+        worldGroup.add(group);
+
+        teachers.push({
+          name,
+          group,
+          lLeg,
+          rLeg,
+          visionCone,
+          coneMat,
+          patrolAxis,
+          patrolMin,
+          patrolMax,
+          dir: 1,
+          speed,
+          chaseSpeed,
+          sightRange,
+          chasing: false,
+          loseSightTimer: 0,
+          animTime: Math.random() * 6
+        });
+      }
+
+      // Skolrum med dörröppningar på båda sidor så man kan springa rakt igenom rummen
+      function addPassThroughRoom({
+        side,
+        zCenter,
+        depth = 17,
+        roomWidth = 6.6,
+        doorWidth = 5.4,
+        floorColor = 0x1e293b,
+        wallColor = 0x334155,
+        accentColor = 0xfbbf24,
+        name = 'Skolrum'
+      }) {
+        const sign = side === 'left' ? -1 : 1;
+        const innerX = sign * CORRIDOR_HALF_W;
+        const outerX = sign * (CORRIDOR_HALF_W + roomWidth);
+        const midX = (innerX + outerX) / 2;
+        const absW = Math.abs(outerX - innerX);
+        const minZ = zCenter - depth / 2;
+        const maxZ = zCenter + depth / 2;
+
+        // Golv och tak
+        const floorMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(absW, 1, depth),
+          new THREE.MeshStandardMaterial({ color: floorColor, roughness: 0.55 })
+        );
+        floorMesh.position.set(midX, -0.5, zCenter);
+        floorMesh.receiveShadow = true;
+        worldGroup.add(floorMesh);
+
+        const ceilMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(absW, 0.5, depth),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 })
+        );
+        ceilMesh.position.set(midX, CORRIDOR_HEIGHT - 0.35, zCenter);
+        worldGroup.add(ceilMesh);
+
+        const lamp = new THREE.Mesh(
+          new THREE.BoxGeometry(2.6, 0.14, 0.6),
+          new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+        );
+        lamp.position.set(midX, CORRIDOR_HEIGHT - 0.65, zCenter);
+        worldGroup.add(lamp);
+
+        // Yttervägg
+        addWallBox({
+          x: outerX + sign * 0.4,
+          y: CORRIDOR_HEIGHT / 2 - 0.5,
+          z: zCenter,
+          w: 0.8,
+          h: CORRIDOR_HEIGHT,
+          d: depth + 0.8,
+          color: wallColor
+        });
+
+        // Främre och bakre väggar med bred genomgångsdörr så man kan springa igenom rummet
+        const passW = Math.min(4.8, absW - 1.8);
+        const sideW = Math.max(0.8, (absW - passW) / 2);
+        const leftSegX = midX - passW / 2 - sideW / 2;
+        const rightSegX = midX + passW / 2 + sideW / 2;
+
+        for (const endZ of [minZ - 0.4, maxZ + 0.4]) {
+          addWallBox({ x: leftSegX, y: CORRIDOR_HEIGHT / 2 - 0.5, z: endZ, w: sideW, h: CORRIDOR_HEIGHT, d: 0.8, color: wallColor });
+          addWallBox({ x: rightSegX, y: CORRIDOR_HEIGHT / 2 - 0.5, z: endZ, w: sideW, h: CORRIDOR_HEIGHT, d: 0.8, color: wallColor });
+          addWallBox({ x: midX, y: CORRIDOR_HEIGHT - 1.55, z: endZ, w: passW + 0.2, h: 2.5, d: 0.8, color: wallColor });
+
+          const trim = new THREE.Mesh(
+            new THREE.BoxGeometry(passW + 0.25, 0.2, 0.88),
+            new THREE.MeshStandardMaterial({ color: accentColor, emissive: accentColor, emissiveIntensity: 0.28 })
+          );
+          trim.position.set(midX, 4.15, endZ);
+          worldGroup.add(trim);
+        }
+
+        // Vägg mot korridoren med stor dörröppning in i rummet
+        const corSegLen = Math.max(1.2, (depth - doorWidth) / 2);
+        addWallBox({
+          x: innerX,
+          y: CORRIDOR_HEIGHT / 2 - 0.5,
+          z: minZ + corSegLen / 2,
+          w: 0.8,
+          h: CORRIDOR_HEIGHT,
+          d: corSegLen,
+          color: wallColor
+        });
+        addWallBox({
+          x: innerX,
+          y: CORRIDOR_HEIGHT / 2 - 0.5,
+          z: maxZ - corSegLen / 2,
+          w: 0.8,
+          h: CORRIDOR_HEIGHT,
+          d: corSegLen,
+          color: wallColor
+        });
+
+        const corArch = new THREE.Mesh(
+          new THREE.BoxGeometry(0.88, 0.22, doorWidth + 0.35),
+          new THREE.MeshStandardMaterial({ color: accentColor, emissive: accentColor, emissiveIntensity: 0.28 })
+        );
+        corArch.position.set(innerX, 4.15, zCenter);
+        worldGroup.add(corArch);
+
+        // Tavla & skolbänkar inne i rummet
+        const board = new THREE.Mesh(
+          new THREE.BoxGeometry(0.22, 1.7, Math.min(5.6, depth - 6)),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 })
+        );
+        board.position.set(outerX - sign * 0.22, 2.2, zCenter);
+        worldGroup.add(board);
+
+        const deskMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.65 });
+        for (const dz of [-depth * 0.25, depth * 0.25]) {
+          const desk = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.75, 2.0), deskMat);
+          desk.position.set(outerX - sign * 1.2, 0.375, zCenter + dz);
+          desk.castShadow = true;
+          desk.receiveShadow = true;
+          worldGroup.add(desk);
+        }
+
+        roomZones.push({
+          name,
+          minX: Math.min(innerX, outerX) + 0.3,
+          maxX: Math.max(innerX, outerX) - 0.3,
+          minZ: minZ + 0.3,
+          maxZ: maxZ - 0.3
+        });
+      }
+
+      function buildSchoolWorld() {
+        clearWorld();
+
+        const length = Math.abs(EXIT_Z) + 26;
+        const centerZ = EXIT_Z / 2 + 6;
+
+        // Huvudkorridorens golv och tak
+        const floorMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(CORRIDOR_HALF_W * 2 + 2, 1, length),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.58 })
+        );
+        floorMesh.position.set(0, -0.5, centerZ);
+        floorMesh.receiveShadow = true;
+        worldGroup.add(floorMesh);
+
+        // Golvlöpare i mitten av korridoren
+        const runner = new THREE.Mesh(
+          new THREE.BoxGeometry(2.4, 0.03, length),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.75 })
+        );
+        runner.position.set(0, 0.015, centerZ);
+        runner.receiveShadow = true;
+        worldGroup.add(runner);
+
+        const ceilMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(CORRIDOR_HALF_W * 2 + 2, 0.6, length),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 })
+        );
+        ceilMesh.position.set(0, CORRIDOR_HEIGHT, centerZ);
+        worldGroup.add(ceilMesh);
+
+        // Taklampor längs korridoren
+        for (let z = -12; z >= EXIT_Z; z -= 24) {
+          const lamp = new THREE.Mesh(
+            new THREE.BoxGeometry(3.2, 0.14, 0.7),
+            new THREE.MeshBasicMaterial({ color: 0xe0f2fe })
+          );
+          lamp.position.set(0, CORRIDOR_HEIGHT - 0.35, z);
+          worldGroup.add(lamp);
+        }
+
+        // Ytterväggar (med öppningar där skolrummen ansluter)
+        const roomSpecs = [
+          { side: 'right', zCenter: -22, depth: 17, roomWidth: 6.6, doorWidth: 5.5, floorColor: 0x1e293b, wallColor: 0x334155, accentColor: 0xfbbf24, name: 'Klassrum 1A' },
+          { side: 'left', zCenter: -82, depth: 17, roomWidth: 6.6, doorWidth: 5.6, floorColor: 0x172554, wallColor: 0x1e3a8a, accentColor: 0xa855f7, name: 'Kemisalen' },
+          { side: 'right', zCenter: -142, depth: 18, roomWidth: 6.6, doorWidth: 5.8, floorColor: 0x064e3b, wallColor: 0x065f46, accentColor: 0x22c55e, name: 'Gymnastiksalen' },
+          { side: 'left', zCenter: -202, depth: 17, roomWidth: 6.6, doorWidth: 5.6, floorColor: 0x2e1065, wallColor: 0x4c1d95, accentColor: 0x38bdf8, name: 'Biblioteket' },
+          { side: 'right', zCenter: -262, depth: 17, roomWidth: 6.6, doorWidth: 5.6, floorColor: 0x134e4a, wallColor: 0x115e59, accentColor: 0xf472b6, name: 'Labbet' },
+          { side: 'left', zCenter: -318, depth: 17, roomWidth: 6.6, doorWidth: 5.8, floorColor: 0x451a03, wallColor: 0x78350f, accentColor: 0xf97316, name: 'Rektorsexpeditionen' }
+        ];
+
+        const leftGaps = roomSpecs
+          .filter((r) => r.side === 'left')
+          .map((r) => ({ minZ: r.zCenter - r.depth / 2, maxZ: r.zCenter + r.depth / 2 }))
+          .sort((a, b) => b.maxZ - a.maxZ);
+
+        const rightGaps = roomSpecs
+          .filter((r) => r.side === 'right')
+          .map((r) => ({ minZ: r.zCenter - r.depth / 2, maxZ: r.zCenter + r.depth / 2 }))
+          .sort((a, b) => b.maxZ - a.maxZ);
+
+        function buildSideWallSegments(sideSign, gaps) {
+          let cursorZ = 10;
+          for (const gap of gaps) {
+            if (cursorZ > gap.maxZ) {
+              const segLen = cursorZ - gap.maxZ;
+              addWallBox({
+                x: sideSign * (CORRIDOR_HALF_W + 0.4),
+                y: CORRIDOR_HEIGHT / 2 - 0.5,
+                z: gap.maxZ + segLen / 2,
+                w: 0.8,
+                h: CORRIDOR_HEIGHT,
+                d: segLen,
+                color: 0x334155
+              });
+            }
+            cursorZ = Math.min(cursorZ, gap.minZ);
+          }
+          if (cursorZ > EXIT_Z - 6) {
+            const segLen = cursorZ - (EXIT_Z - 6);
+            addWallBox({
+              x: sideSign * (CORRIDOR_HALF_W + 0.4),
+              y: CORRIDOR_HEIGHT / 2 - 0.5,
+              z: EXIT_Z - 6 + segLen / 2,
+              w: 0.8,
+              h: CORRIDOR_HEIGHT,
+              d: segLen,
+              color: 0x334155
+            });
+          }
+        }
+
+        buildSideWallSegments(-1, leftGaps);
+        buildSideWallSegments(1, rightGaps);
+
+        // Bakvägg bakom start och utgångsportal
+        addWallBox({ x: 0, y: CORRIDOR_HEIGHT / 2 - 0.5, z: 10.4, w: CORRIDOR_HALF_W * 2 + 1.6, h: CORRIDOR_HEIGHT, d: 0.8, color: 0x1e293b });
+        addWallBox({ x: 0, y: CORRIDOR_HEIGHT / 2 - 0.5, z: EXIT_Z - 6.4, w: CORRIDOR_HALF_W * 2 + 1.6, h: CORRIDOR_HEIGHT, d: 0.8, color: 0x1e293b });
+
+        // Bygg alla genomgångsrum
+        for (const r of roomSpecs) {
+          addPassThroughRoom(r);
+        }
+
+        // Grön utgångsportal längst fram
+        const exitArch = new THREE.Mesh(
+          new THREE.BoxGeometry(4.4, 4.2, 0.5),
+          new THREE.MeshStandardMaterial({
+            color: 0x10b981,
+            emissive: 0x059669,
+            emissiveIntensity: 0.55,
+            transparent: true,
+            opacity: 0.72
+          })
+        );
+        exitArch.position.set(0, 2.1, EXIT_Z + 1.5);
+        worldGroup.add(exitArch);
+
+        // --- NIVÅ 1 (Klassrum 1A) ---
+        addCheckpoint({ id: 1, x: 0, y: 0, z: -4, zone: 1, label: 'Nivå 1: Entrén' });
+        addPlatform({ x: -2.0, y: 0.55, z: -14, w: 3.4, h: 1.1, d: 2.2, color: 0x0ea5e9 });
+        addPickup({ type: 'speed', x: 8.8, y: 0, z: -22, label: 'Energidryck (+Fart)', color: 0xfbbf24 });
+        addPlatform({ x: 2.0, y: 1.0, z: -32, w: 3.4, h: 2.0, d: 2.4, color: 0x38bdf8 });
+        addHazard({ x: 0, y: 0.1, z: -41, w: 7.2, h: 0.2, d: 2.2, color: 0xa3e635 });
+        addSchoolTask({
+          id: 'task-1',
+          type: 'quiz',
+          category: 'Matte – Nivå 1',
+          title: 'Snabb huvudräkning',
+          prompt: 'Vad är 7 × 8 + 4?',
+          choices: ['56', '60', '64', '52'],
+          correctIndex: 1,
+          x: 0,
+          y: 0,
+          z: -47,
+          unlocksGateId: 'gate-1',
+          color: 0xfbbf24
+        });
+        addTaskGate({ z: -53, gateId: 'gate-1', label: 'Grind 1' });
+
+        // --- NIVÅ 2 (Kemisalen) ---
+        addCheckpoint({ id: 2, x: 0, y: 0, z: -58, zone: 2, label: 'Nivå 2: Kemikorridoren' });
+        addPickup({ type: 'stealth', x: -8.8, y: 0, z: -85, label: 'Smygskor (Tyst & Svårare att se)', color: 0xa855f7 });
+        addSchoolTask({
+          id: 'task-2',
+          type: 'key',
+          category: 'Nyckeluppdrag – Nivå 2',
+          title: 'Hämta keminyckeln',
+          prompt: 'Aktivera nyckelterminalen för att öppna Grind 2.',
+          x: -8.8,
+          y: 0,
+          z: -79,
+          unlocksGateId: 'gate-2',
+          color: 0xa855f7
+        });
+        addPlatform({
+          x: 0,
+          y: 0.85,
+          z: -74,
+          w: 3.2,
+          h: 1.7,
+          d: 2.6,
+          color: 0x0ea5e9,
+          moving: { axis: 'x', base: 0, range: 3.4, speed: 1.8 }
+        });
+        addHazard({ x: -2.2, y: 0.1, z: -95, w: 4.6, h: 0.2, d: 2.5, color: 0xf97316 });
+        addPlatform({ x: 2.2, y: 1.2, z: -105, w: 3.4, h: 2.4, d: 2.5, color: 0x0284c7 });
+        addTaskGate({ z: -111, gateId: 'gate-2', label: 'Grind 2' });
+
+        // --- NIVÅ 3 (Gymnastiksalen) ---
+        addCheckpoint({ id: 3, x: 0, y: 0, z: -116, zone: 3, label: 'Nivå 3: Gympakorridoren' });
+        addPickup({ type: 'jump', x: 8.8, y: 0, z: -146, label: 'Hoppfjäder (+Högre hopp)', color: 0x22c55e });
+        addSchoolTask({
+          id: 'task-3',
+          type: 'quiz',
+          category: 'Idrott – Nivå 3',
+          title: 'Gympasalens fråga',
+          prompt: 'Hur många spelare har ett lag på planen i vanlig fotboll?',
+          choices: ['9', '10', '11', '12'],
+          correctIndex: 2,
+          x: 8.8,
+          y: 0,
+          z: -139,
+          unlocksGateId: 'gate-3',
+          color: 0x22c55e
+        });
+        addPlatform({ x: -2.0, y: 1.0, z: -132, w: 3.4, h: 2.0, d: 2.5, color: 0x10b981 });
+        addPlatform({
+          x: 0,
+          y: 1.25,
+          z: -150,
+          w: 3.4,
+          h: 2.5,
+          d: 2.6,
+          color: 0x38bdf8,
+          moving: { axis: 'x', base: 0, range: 3.6, speed: 2.2 }
+        });
+        addHazard({ x: 1.8, y: 0.1, z: -165, w: 5.4, h: 0.2, d: 2.4, color: 0xa3e635 });
+        addTaskGate({ z: -171, gateId: 'gate-3', label: 'Grind 3' });
+
+        // --- NIVÅ 4 (Biblioteket) ---
+        addCheckpoint({ id: 4, x: 0, y: 0, z: -176, zone: 4, label: 'Nivå 4: Biblioteket' });
+        addPickup({ type: 'shield', x: -8.8, y: 0, z: -206, label: 'Energisköld (Tål 1 träff)', color: 0x38bdf8 });
+        addSchoolTask({
+          id: 'task-4',
+          type: 'switch',
+          category: 'Strömbrytare – Nivå 4',
+          title: 'Slå om bibliotekets spak',
+          prompt: 'Slå om strömbrytaren för att låsa upp Grind 4.',
+          x: -8.8,
+          y: 0,
+          z: -199,
+          unlocksGateId: 'gate-4',
+          color: 0x38bdf8
+        });
+        addPlatform({ x: -2.3, y: 1.1, z: -192, w: 3.2, h: 2.2, d: 2.4, color: 0x8b5cf6 });
+        addPlatform({ x: 2.3, y: 1.45, z: -212, w: 3.2, h: 2.9, d: 2.4, color: 0x7c3aed });
+        addHazard({ x: 0, y: 0.1, z: -225, w: 7.8, h: 0.2, d: 2.4, color: 0xef4444 });
+        addTaskGate({ z: -231, gateId: 'gate-4', label: 'Grind 4' });
+
+        // --- NIVÅ 5 (Labbet) ---
+        addCheckpoint({ id: 5, x: 0, y: 0, z: -236, zone: 5, label: 'Nivå 5: Laboratoriet' });
+        addPickup({ type: 'speed', x: 8.8, y: 0, z: -266, label: 'Turbo-kaffe (+Fart)', color: 0xfbbf24 });
+        addSchoolTask({
+          id: 'task-5',
+          type: 'quiz',
+          category: 'NO / Kemi – Nivå 5',
+          title: 'Vattnets kokpunkt',
+          prompt: 'Vid vilken temperatur kokar rent vatten vid normalt lufttryck?',
+          choices: ['50°C', '80°C', '100°C', '120°C'],
+          correctIndex: 2,
+          x: 8.8,
+          y: 0,
+          z: -259,
+          unlocksGateId: 'gate-5',
+          color: 0xf472b6
+        });
+        addPlatform({
+          x: 0,
+          y: 1.2,
+          z: -254,
+          w: 3.0,
+          h: 2.4,
+          d: 2.5,
+          color: 0x06b6d4,
+          moving: { axis: 'x', base: 0, range: 3.7, speed: 2.5 }
+        });
+        addHazard({ x: -2.0, y: 0.1, z: -274, w: 5.0, h: 0.2, d: 2.5, color: 0xa3e635 });
+        addPlatform({
+          x: 0,
+          y: 1.35,
+          z: -285,
+          w: 3.0,
+          h: 2.7,
+          d: 2.5,
+          color: 0xec4899,
+          moving: { axis: 'x', base: 0, range: 3.7, speed: 2.7 }
+        });
+        addTaskGate({ z: -291, gateId: 'gate-5', label: 'Grind 5' });
+
+        // --- NIVÅ 6 (Rektorsexpeditionen) ---
+        addCheckpoint({ id: 6, x: 0, y: 0, z: -296, zone: 6, label: 'Nivå 6: Sista korridoren' });
+        addPickup({ type: 'stealth', x: -8.8, y: 0, z: -322, label: 'Smygkappa (Svårare att se)', color: 0xa855f7 });
+        addPickup({ type: 'shield', x: 2.6, y: 0, z: -314, label: 'Energisköld (Tål 1 träff)', color: 0x38bdf8 });
+        addSchoolTask({
+          id: 'task-6',
+          type: 'quiz',
+          category: 'Slutprov – Nivå 6',
+          title: 'Rektorns säkerhetsfråga',
+          prompt: 'Vad är 144 ÷ 12?',
+          choices: ['10', '11', '12', '14'],
+          correctIndex: 2,
+          x: -8.8,
+          y: 0,
+          z: -315,
+          unlocksGateId: 'gate-6',
+          color: 0xf97316
+        });
+        addPlatform({ x: 0, y: 1.45, z: -334, w: 3.6, h: 2.9, d: 2.6, color: 0x6366f1 });
+        addTaskGate({ z: -344, gateId: 'gate-6', label: 'Slutgrind' });
+
+        // --- PATRULLERANDE & JAGANDE LÄRARE ---
+        addTeacher({ x: 0, z: -26, patrolAxis: 'x', patrolMin: -4.2, patrolMax: 4.2, speed: 2.7, chaseSpeed: 6.1, sightRange: 11.0, name: 'Fröken Lind' });
+        addTeacher({ x: 0, z: -88, patrolAxis: 'x', patrolMin: -4.4, patrolMax: 4.4, speed: 3.1, chaseSpeed: 6.5, sightRange: 11.5, name: 'Kemilärare Ek' });
+        addTeacher({ x: 0, z: -144, patrolAxis: 'x', patrolMin: -4.4, patrolMax: 4.4, speed: 3.4, chaseSpeed: 6.8, sightRange: 12.0, name: 'Idrottslärare Holm' });
+        addTeacher({ x: 0, z: -206, patrolAxis: 'x', patrolMin: -4.4, patrolMax: 4.4, speed: 3.6, chaseSpeed: 7.0, sightRange: 12.5, name: 'Bibliotekarie Berg' });
+        addTeacher({ x: 0, z: -268, patrolAxis: 'x', patrolMin: -4.4, patrolMax: 4.4, speed: 3.9, chaseSpeed: 7.3, sightRange: 13.0, name: 'Labblärare Dahl' });
+        addTeacher({ x: 0, z: -324, patrolAxis: 'x', patrolMin: -4.4, patrolMax: 4.4, speed: 4.2, chaseSpeed: 7.6, sightRange: 13.5, name: 'Rektor Ström' });
+      }
+
+      // --- INMATNING: TANGENTBORD, MUSKAMERA & PEK ---
+      const keys = Object.create(null);
+      let sprintHeld = false;
+      let jumpQueued = false;
+
+      let camYaw = 0;
+      let camPitch = 0.34;
+      let isDraggingCam = false;
+      let lastPointerX = 0;
+      let lastPointerY = 0;
+
+      const touchMove = { up: false, down: false, left: false, right: false, sprint: false };
+
+      window.addEventListener('keydown', (e) => {
+        const code = e.code;
+        if (state.mode === 'task') {
+          if (code === 'Escape') {
+            closeTaskModal();
+          }
+          return;
+        }
+
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+          e.preventDefault();
+        }
+
+        keys[code] = true;
+        if (code === 'ShiftLeft' || code === 'ShiftRight') {
+          sprintHeld = true;
+        }
+        if (code === 'Space' && !e.repeat) {
+          jumpQueued = true;
+        }
+        if (code === 'KeyE' && !e.repeat && state.mode === 'playing') {
+          tryOpenNearbyTask();
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        const code = e.code;
+        keys[code] = false;
+        if (code === 'ShiftLeft' || code === 'ShiftRight') {
+          sprintHeld = false;
+        }
+      });
+
+      canvas.addEventListener('pointerdown', (e) => {
+        initAudio();
+        isDraggingCam = true;
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!isDraggingCam) return;
+        const dx = e.clientX - lastPointerX;
+        const dy = e.clientY - lastPointerY;
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+
+        camYaw -= dx * 0.0065;
+        camPitch = Math.max(0.12, Math.min(0.88, camPitch + dy * 0.005));
+      });
+
+      window.addEventListener('pointerup', () => {
+        isDraggingCam = false;
+      });
+
+      function bindTouchHold(el, propName) {
+        const onDown = (e) => {
+          e.preventDefault();
+          initAudio();
+          touchMove[propName] = true;
+          el.classList.add('is-pressed');
+        };
+        const onUp = (e) => {
+          e.preventDefault();
+          touchMove[propName] = false;
+          el.classList.remove('is-pressed');
+        };
+        el.addEventListener('touchstart', onDown, { passive: false });
+        el.addEventListener('touchend', onUp, { passive: false });
+        el.addEventListener('touchcancel', onUp, { passive: false });
+        el.addEventListener('mousedown', onDown);
+        el.addEventListener('mouseup', onUp);
+        el.addEventListener('mouseleave', onUp);
+      }
+
+      bindTouchHold(document.getElementById('touch-up'), 'up');
+      bindTouchHold(document.getElementById('touch-down'), 'down');
+      bindTouchHold(document.getElementById('touch-left'), 'left');
+      bindTouchHold(document.getElementById('touch-right'), 'right');
+      bindTouchHold(document.getElementById('touch-sprint'), 'sprint');
+
+      document.getElementById('touch-jump').addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        initAudio();
+        jumpQueued = true;
+      }, { passive: false });
+
+      document.getElementById('touch-task').addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        initAudio();
+        if (state.mode === 'playing') tryOpenNearbyTask();
+      }, { passive: false });
+
+      function updateTouchVisibility() {
+        const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 768;
+        touchControlsEl.classList.toggle('hidden', !(state.mode === 'playing' && isTouchDevice));
+        touchControlsEl.classList.toggle('flex', state.mode === 'playing' && isTouchDevice);
+      }
+
+      // --- UPPGIFTER & SÄKERHETSGRINDAR ---
+      function getNearbyTask(maxDist = 3.2) {
+        let best = null;
+        let bestDist = maxDist;
+        for (const t of schoolTasks) {
+          if (t.solved || t.cooldown > 0) continue;
+          const dist = Math.hypot(player.pos.x - t.x, player.pos.z - t.z);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = t;
+          }
+        }
+        return best;
+      }
+
+      function unlockGate(gateId) {
+        const gate = taskGates.get(gateId);
+        if (!gate || gate.unlocked) return;
+        gate.unlocked = true;
+        gate.barrierBox.active = false;
+        gate.barrierMesh.visible = false;
+        playRewardSound();
+        setBanner(`${gate.label} upplåst! Spring vidare!`, 3.2);
+      }
+
+      function tryOpenNearbyTask() {
+        const task = getNearbyTask(3.4);
+        if (!task) {
+          setBanner('Gå fram till en lysande uppgiftspelare för att lösa uppgiften.', 2.2);
+          return;
+        }
+
+        state.activeTask = task;
+        state.mode = 'task';
+        taskFeedbackEl.textContent = '';
+        taskCategoryEl.textContent = task.category;
+        taskTitleEl.textContent = task.title;
+        taskPromptEl.textContent = task.prompt;
+        taskChoicesEl.innerHTML = '';
+
+        if (task.type === 'quiz' && Array.isArray(task.choices) && task.choices.length > 0) {
+          taskChoicesEl.classList.remove('hidden');
+          taskActionWrapEl.classList.add('hidden');
+
+          task.choices.forEach((choiceText, idx) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn-3d bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold py-2.5 px-3 rounded-xl text-sm cursor-pointer';
+            btn.textContent = choiceText;
+            btn.addEventListener('click', () => {
+              if (idx === task.correctIndex) {
+                task.solved = true;
+                task.beacon.material.color.setHex(0x22c55e);
+                task.beacon.material.emissive.setHex(0x16a34a);
+                closeTaskModal();
+                unlockGate(task.unlocksGateId);
+              } else {
+                taskFeedbackEl.textContent = 'Inte riktigt! Försök igen.';
+                playAlertSound();
+              }
+            });
+            taskChoicesEl.appendChild(btn);
+          });
+        } else {
+          taskChoicesEl.classList.add('hidden');
+          taskActionWrapEl.classList.remove('hidden');
+        }
+
+        taskModal.classList.remove('hidden');
+        taskModal.classList.add('flex');
+      }
+
+      function closeTaskModal() {
+        taskModal.classList.add('hidden');
+        taskModal.classList.remove('flex');
+        if (state.activeTask && !state.activeTask.solved) {
+          state.activeTask.cooldown = 1.0;
+        }
+        state.activeTask = null;
+        if (state.mode === 'task') {
+          state.mode = 'playing';
+        }
+      }
+
+      btnTaskComplete.addEventListener('click', () => {
+        const task = state.activeTask;
+        if (!task) return;
+        task.solved = true;
+        task.beacon.material.color.setHex(0x22c55e);
+        task.beacon.material.emissive.setHex(0x16a34a);
+        closeTaskModal();
+        unlockGate(task.unlocksGateId);
+      });
+
+      btnTaskClose.addEventListener('click', closeTaskModal);
+      btnInteractHud.addEventListener('click', () => {
+        if (state.mode === 'playing') tryOpenNearbyTask();
+      });
+
+      // --- RESPAWN, START & AVSLUT ---
+      function respawnAtCheckpoint(reasonText = 'Tillbaka vid checkpoint.') {
+        player.pos.copy(state.checkpoint);
+        player.vel.set(0, 0, 0);
+        player.jumpsUsed = 0;
+        state.stamina = 100;
+        state.invulnTimer = 1.2;
+        setBanner(reasonText, 2.6);
+      }
+
+      function handleCaughtOrHazard(sourceLabel) {
+        if (state.invulnTimer > 0 || state.mode !== 'playing') return;
+
+        if (state.hasShield) {
+          state.hasShield = false;
+          if (player.shieldMesh) player.shieldMesh.visible = false;
+          state.invulnTimer = 1.5;
+          player.vel.y = 6.5;
+          playRewardSound();
+          setBanner(`Energiskölden skyddade dig mot ${sourceLabel}!`, 3.0);
+          return;
+        }
+
+        state.caughtCount += 1;
+        hudCaught.textContent = String(state.caughtCount);
+        playAlertSound();
+        respawnAtCheckpoint(`Fångad av ${sourceLabel}! Tillbaka vid checkpoint.`);
+      }
+
+      function startGame(optionalSkinId = null) {
+        initAudio();
+        if (optionalSkinId) {
+          applySkinSelection(optionalSkinId);
+        } else {
+          applySkinSelection(state.skinId);
+        }
+
+        buildSchoolWorld();
+
+        state.mode = 'playing';
+        state.level = 1;
+        state.zoneName = 'Entrékorridoren';
+        state.elapsed = 0;
+        state.caughtCount = 0;
+        state.stamina = 100;
+        state.checkpoint.set(0, 0, -4);
+        state.perkType = null;
+        state.perkTimer = 0;
+        state.hasShield = false;
+        state.invulnTimer = 1.0;
+        state.alertCooldown = 0;
+        state.activeTask = null;
+
+        if (player.shieldMesh) player.shieldMesh.visible = false;
+        hudCaught.textContent = '0';
+        camYaw = 0;
+        camPitch = 0.34;
+
+        respawnAtCheckpoint('Flykten har startat! Spring genom rum & korridorer.');
+
+        startModal.classList.add('hidden');
+        winModal.classList.add('hidden');
+        winModal.classList.remove('flex');
+        hudEl.classList.remove('hidden');
+        updateTouchVisibility();
+      }
+
+      function finishGame() {
+        if (state.mode === 'won') return;
+        state.mode = 'won';
+        chaseOverlay.classList.add('hidden');
+        updateTouchVisibility();
+
+        const solvedCount = schoolTasks.filter((t) => t.solved).length;
+        document.getElementById('win-time').textContent = formatTime(state.elapsed);
+        document.getElementById('win-tasks').textContent = `${solvedCount}/${schoolTasks.length}`;
+        document.getElementById('win-caught').textContent = String(state.caughtCount);
+
+        hudEl.classList.add('hidden');
+        winModal.classList.remove('hidden');
+        winModal.classList.add('flex');
+        playRewardSound();
+      }
+
+      btnStart.addEventListener('click', () => startGame(state.skinId));
+      btnStartBoy.addEventListener('click', () => startGame('boy'));
+      btnPlayAgain.addEventListener('click', () => startGame(state.skinId));
+
+      btnRespawn.addEventListener('click', () => {
+        if (state.mode === 'playing') {
+          respawnAtCheckpoint('Återställd till senaste checkpoint.');
+        }
+      });
+
+      btnSound.addEventListener('click', async () => {
+        soundEnabled = !soundEnabled;
+        btnSound.textContent = `Ljud: ${soundEnabled ? 'På' : 'Av'}`;
+        if (soundEnabled) await initAudio();
+      });
+
+      btnMenu.addEventListener('click', () => {
+        state.mode = 'menu';
+        chaseOverlay.classList.add('hidden');
+        taskModal.classList.add('hidden');
+        taskModal.classList.remove('flex');
+        hudEl.classList.add('hidden');
+        updateTouchVisibility();
+        startModal.classList.remove('hidden');
+      });
+
+      // --- HJÄLPFUNKTIONER FÖR KOLLISION & FORMATERING ---
+      function formatTime(sec) {
+        const mins = Math.floor(sec / 60);
+        const rem = sec % 60;
+        const mStr = String(mins).padStart(2, '0');
+        const sStr = rem.toFixed(1).padStart(4, '0');
+        return `${mStr}:${sStr}`;
+      }
+
+      function isInsideRoomXZ(x, z) {
+        for (const r of roomZones) {
+          if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) {
+            return r.name;
+          }
+        }
+        return null;
+      }
+
+      function clampToSchoolBounds() {
+        const roomName = isInsideRoomXZ(player.pos.x, player.pos.z);
+        const maxAbsX = roomName ? CORRIDOR_HALF_W + 6.1 : CORRIDOR_HALF_W - player.radius;
+        if (player.pos.x < -maxAbsX) {
+          player.pos.x = -maxAbsX;
+          player.vel.x = 0;
+        } else if (player.pos.x > maxAbsX) {
+          player.pos.x = maxAbsX;
+          player.vel.x = 0;
+        }
+
+        const minZ = EXIT_Z - 5.4 + player.radius;
+        const maxZ = 9.4 - player.radius;
+        if (player.pos.z < minZ) {
+          player.pos.z = minZ;
+          player.vel.z = 0;
+        } else if (player.pos.z > maxZ) {
+          player.pos.z = maxZ;
+          player.vel.z = 0;
+        }
+      }
+
+      function resolveSolidCollisions(dt) {
+        // Uppdatera rörliga plattformar först
+        for (const box of movingPlatforms) {
+          box.prevX = box.mesh.position.x;
+          box.prevZ = box.mesh.position.z;
+          const offset = Math.sin(state.elapsed * box.moving.speed) * box.moving.range;
+          const nextX = box.moving.base + offset;
+          box.mesh.position.x = nextX;
+          box.minX = nextX - box.w / 2;
+          box.maxX = nextX + box.w / 2;
+
+          // Bär spelaren om den står ovanpå plattformen
+          if (
+            player.onGround &&
+            Math.abs(player.pos.y - box.maxY) < 0.08 &&
+            player.pos.x + player.radius > box.minX &&
+            player.pos.x - player.radius < box.maxX &&
+            player.pos.z + player.radius > box.minZ &&
+            player.pos.z - player.radius < box.maxZ
+          ) {
+            player.pos.x += nextX - box.prevX;
+          }
+        }
+
+        // Låsta säkerhetsgrindar
+        for (const gate of taskGates.values()) {
+          const b = gate.barrierBox;
+          if (!b.active) continue;
+          if (
+            player.pos.x + player.radius > b.minX &&
+            player.pos.x - player.radius < b.maxX &&
+            player.pos.y < b.maxY &&
+            player.pos.y + player.height > b.minY &&
+            player.pos.z + player.radius > b.minZ &&
+            player.pos.z - player.radius < b.maxZ
+          ) {
+            if (player.pos.z > (b.minZ + b.maxZ) / 2) {
+              player.pos.z = b.maxZ + player.radius;
+            } else {
+              player.pos.z = b.minZ - player.radius;
+            }
+            player.vel.z = 0;
+          }
+        }
+
+        // Fasta lådor (väggar, bord, plattformar)
+        player.onGround = false;
+        if (player.pos.y <= 0.001) {
+          player.pos.y = 0;
+          player.onGround = true;
+          player.jumpsUsed = 0;
+        }
+
+        for (const box of solidBoxes) {
+          const overlapsX = player.pos.x + player.radius > box.minX && player.pos.x - player.radius < box.maxX;
+          const overlapsZ = player.pos.z + player.radius > box.minZ && player.pos.z - player.radius < box.maxZ;
+          if (!overlapsX || !overlapsZ) continue;
+
+          const prevBottom = player.pos.y - player.vel.y * dt;
+          // Landning ovanpå plattform/bord
+          if (player.vel.y <= 0 && prevBottom >= box.maxY - 0.12 && player.pos.y <= box.maxY + 0.04) {
+            player.pos.y = box.maxY;
+            player.vel.y = 0;
+            player.onGround = true;
+            player.jumpsUsed = 0;
+            continue;
+          }
+
+          const overlapsY = player.pos.y + player.height > box.minY + 0.08 && player.pos.y < box.maxY - 0.08;
+          if (!overlapsY) continue;
+
+          // Sidokrock mot vägg/plattform
+          const pushLeft = Math.abs(player.pos.x + player.radius - box.minX);
+          const pushRight = Math.abs(box.maxX - (player.pos.x - player.radius));
+          const pushFront = Math.abs(player.pos.z + player.radius - box.minZ);
+          const pushBack = Math.abs(box.maxZ - (player.pos.z - player.radius));
+          const minPush = Math.min(pushLeft, pushRight, pushFront, pushBack);
+
+          if (minPush === pushLeft) {
+            player.pos.x = box.minX - player.radius;
+            player.vel.x = 0;
+          } else if (minPush === pushRight) {
+            player.pos.x = box.maxX + player.radius;
+            player.vel.x = 0;
+          } else if (minPush === pushFront) {
+            player.pos.z = box.minZ - player.radius;
+            player.vel.z = 0;
+          } else {
+            player.pos.z = box.maxZ + player.radius;
+            player.vel.z = 0;
+          }
+        }
+
+        if (player.pos.y <= 0.001) {
+          player.pos.y = 0;
+          player.onGround = true;
+          player.jumpsUsed = 0;
+        }
+      }
+
+      // --- HUVUDUPPDATERING ---
+      function update(dt) {
+        if (state.bannerTimer > 0) {
+          state.bannerTimer -= dt;
+          if (state.bannerTimer <= 0) {
+            statusBanner.textContent = 'Spring genom korridorer & skolrum, plocka fördelar och lös uppgifter!';
+          }
+        }
+
+        if (state.mode !== 'playing') {
+          // Långsam rotation i menyn/vinstskärmen
+          if (state.mode === 'menu') {
+            camYaw += dt * 0.25;
+            const radius = 6.2;
+            camera.position.set(
+              player.pos.x + Math.sin(camYaw) * radius,
+              player.pos.y + 3.2,
+              player.pos.z + Math.cos(camYaw) * radius
+            );
+            camera.lookAt(player.pos.x, player.pos.y + 1.2, player.pos.z - 2);
+          }
+          renderer.render(scene, camera);
+          return;
+        }
+
+        state.elapsed += dt;
+        if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
+        if (state.alertCooldown > 0) state.alertCooldown = Math.max(0, state.alertCooldown - dt);
+
+        if (state.perkTimer > 0) {
+          state.perkTimer = Math.max(0, state.perkTimer - dt);
+          if (state.perkTimer === 0) {
+            state.perkType = null;
+            setBanner('Fördelen tog slut.', 2.0);
+          }
+        }
+
+        const skin = SKINS[state.skinId] || SKINS.boy;
+
+        // Riktning från tangentbord & pek
+        let moveForward = 0;
+        let moveRight = 0;
+        if (keys['KeyW'] || keys['ArrowUp'] || touchMove.up) moveForward += 1;
+        if (keys['KeyS'] || keys['ArrowDown'] || touchMove.down) moveForward -= 1;
+        if (keys['KeyD'] || keys['ArrowRight'] || touchMove.right) moveRight += 1;
+        if (keys['KeyA'] || keys['ArrowLeft'] || touchMove.left) moveRight -= 1;
+
+        const inputLen = Math.hypot(moveForward, moveRight);
+        if (inputLen > 1) {
+          moveForward /= inputLen;
+          moveRight /= inputLen;
+        }
+
+        const wantsSprint = (sprintHeld || touchMove.sprint) && inputLen > 0.05 && state.stamina > 2;
+        if (wantsSprint) {
+          state.stamina = Math.max(0, state.stamina - skin.staminaDrain * dt);
+        } else {
+          state.stamina = Math.min(100, state.stamina + skin.staminaRegen * dt);
+        }
+
+        const speedBoost = state.perkType === 'speed' ? 1.32 : 1.0;
+        const currentSpeed = (wantsSprint ? skin.sprintSpeed : skin.walkSpeed) * speedBoost;
+
+        // Kamerabaserad rörelse (camYaw = 0 betyder kameran bakom spelaren som tittar mot -Z)
+        const forwardX = -Math.sin(camYaw);
+        const forwardZ = -Math.cos(camYaw);
+        const rightX = Math.cos(camYaw);
+        const rightZ = -Math.sin(camYaw);
+
+        const wishX = forwardX * moveForward + rightX * moveRight;
+        const wishZ = forwardZ * moveForward + rightZ * moveRight;
+
+        player.vel.x = wishX * currentSpeed;
+        player.vel.z = wishZ * currentSpeed;
+
+        // Hopp & dubbelhopp
+        const jumpBoost = state.perkType === 'jump' ? 1.24 : 1.0;
+        if (jumpQueued) {
+          jumpQueued = false;
+          if (player.onGround) {
+            player.vel.y = skin.jumpVelocity * jumpBoost;
+            player.onGround = false;
+            player.jumpsUsed = 1;
+            playJumpSound(false);
+          } else if (player.jumpsUsed < skin.maxJumps) {
+            player.vel.y = skin.jumpVelocity * 0.96 * jumpBoost;
+            player.jumpsUsed += 1;
+            playJumpSound(true);
+          }
+        }
+
+        // Gravitation
+        player.vel.y -= 28.5 * dt;
+
+        // Integrera position
+        player.pos.x += player.vel.x * dt;
+        player.pos.y += player.vel.y * dt;
+        player.pos.z += player.vel.z * dt;
+
+        resolveSolidCollisions(dt);
+        clampToSchoolBounds();
+
+        // Uppdatera spelarmodell och gånganimation
+        player.group.position.copy(player.pos);
+        if (inputLen > 0.05) {
+          const targetYaw = Math.atan2(-wishX, -wishZ);
+          player.yaw = targetYaw;
+          player.animTime += dt * (wantsSprint ? 15 : 10);
+          const swing = Math.sin(player.animTime) * 0.65;
+          if (player.leftLeg) player.leftLeg.rotation.x = swing;
+          if (player.rightLeg) player.rightLeg.rotation.x = -swing;
+          if (player.leftArm) player.leftArm.rotation.x = -swing * 0.8;
+          if (player.rightArm) player.rightArm.rotation.x = swing * 0.8;
+          if (player.onGround) playStepSound(wantsSprint);
+        } else {
+          if (player.leftLeg) player.leftLeg.rotation.x = 0;
+          if (player.rightLeg) player.rightLeg.rotation.x = 0;
+          if (player.leftArm) player.leftArm.rotation.x = 0;
+          if (player.rightArm) player.rightArm.rotation.x = 0;
+        }
+        player.group.rotation.y = player.yaw;
+
+        if (player.shieldMesh) {
+          player.shieldMesh.visible = state.hasShield;
+          player.shieldMesh.rotation.y += dt * 1.8;
+        }
+
+        // Farliga hinder
+        for (const h of hazards) {
+          if (
+            player.pos.x + player.radius * 0.75 > h.minX &&
+            player.pos.x - player.radius * 0.75 < h.maxX &&
+            player.pos.y < h.maxY + 0.15 &&
+            player.pos.z + player.radius * 0.75 > h.minZ &&
+            player.pos.z - player.radius * 0.75 < h.maxZ
+          ) {
+            handleCaughtOrHazard('hindret');
+            break;
+          }
+        }
+
+        // Checkpoints & nivå
+        for (const cp of checkpoints) {
+          const dist = Math.hypot(player.pos.x - cp.pos.x, player.pos.z - cp.pos.z);
+          if (dist < 1.8 && !cp.activated) {
+            cp.activated = true;
+            state.checkpoint.copy(cp.pos);
+            state.level = cp.zone;
+            cp.pad.material.color.setHex(0x22c55e);
+            cp.pad.material.emissive.setHex(0x16a34a);
+            playRewardSound();
+            setBanner(`${cp.label} nådd!`, 2.6);
+          }
+        }
+
+        // Fördelar (pickups)
+        for (const p of pickups) {
+          if (!p.collected) {
+            p.core.rotation.y += dt * 2.2;
+            p.core.rotation.x += dt * 1.4;
+            p.ring.rotation.z -= dt * 1.6;
+            const dist = Math.hypot(player.pos.x - p.x, player.pos.z - p.z);
+            if (dist < 1.35 && Math.abs(player.pos.y - p.y) < 2.0) {
+              p.collected = true;
+              p.respawnTimer = 18;
+              p.group.visible = false;
+              playRewardSound();
+              if (p.type === 'shield') {
+                state.hasShield = true;
+                if (player.shieldMesh) player.shieldMesh.visible = true;
+                setBanner(`${p.label} upplockad!`, 3.0);
+              } else {
+                state.perkType = p.type;
+                state.perkTimer = 11.0;
+                setBanner(`${p.label} i 11 sekunder!`, 3.0);
+              }
+            }
+          } else if (p.respawnTimer > 0) {
+            p.respawnTimer -= dt;
+            if (p.respawnTimer <= 0) {
+              p.collected = false;
+              p.group.visible = true;
+            }
+          }
+        }
+
+        // Uppgiftspelare
+        for (const t of schoolTasks) {
+          if (t.cooldown > 0) t.cooldown = Math.max(0, t.cooldown - dt);
+          if (!t.solved) {
+            t.beacon.rotation.y += dt * 2.4;
+            t.beacon.position.y = 1.55 + Math.sin(state.elapsed * 3.5) * 0.1;
+          }
+        }
+        const nearbyTask = getNearbyTask(3.4);
+        btnInteractHud.classList.toggle('hidden', !nearbyTask);
+
+        // Patrullerande & jagande lärare
+        const stealthMult = (state.perkType === 'stealth' ? 0.52 : 1.0) * skin.noiseMultiplier;
+        let anyChasing = false;
+
+        for (const tc of teachers) {
+          tc.animTime += dt * (tc.chasing ? 14 : 8);
+          const legSwing = Math.sin(tc.animTime) * 0.55;
+          tc.lLeg.rotation.x = legSwing;
+          tc.rLeg.rotation.x = -legSwing;
+
+          const toPlayerX = player.pos.x - tc.group.position.x;
+          const toPlayerZ = player.pos.z - tc.group.position.z;
+          const distToPlayer = Math.hypot(toPlayerX, toPlayerZ);
+
+          const effectiveSight = tc.sightRange * stealthMult;
+          const forwardX = -Math.sin(tc.group.rotation.y);
+          const forwardZ = -Math.cos(tc.group.rotation.y);
+          const dirLen = Math.max(0.001, distToPlayer);
+          const dot = (toPlayerX / dirLen) * forwardX + (toPlayerZ / dirLen) * forwardZ;
+
+          const seesPlayer = distToPlayer < effectiveSight && (dot > 0.35 || distToPlayer < 3.4);
+
+          if (seesPlayer) {
+            if (!tc.chasing && state.alertCooldown <= 0) {
+              playAlertSound();
+              state.alertCooldown = 1.6;
+              setBanner(`${tc.name} har sett dig och jagar!`, 2.2);
+            }
+            tc.chasing = true;
+            tc.loseSightTimer = 2.6;
+          } else if (tc.chasing) {
+            tc.loseSightTimer -= dt;
+            if (tc.loseSightTimer <= 0) {
+              tc.chasing = false;
+            }
+          }
+
+          if (tc.chasing) {
+            anyChasing = true;
+            tc.coneMat.color.setHex(0xef4444);
+            tc.coneMat.opacity = 0.24;
+
+            const stepDist = tc.chaseSpeed * dt;
+            const nx = toPlayerX / dirLen;
+            const nz = toPlayerZ / dirLen;
+            tc.group.position.x += nx * stepDist;
+            tc.group.position.z += nz * stepDist;
+            tc.group.rotation.y = Math.atan2(-nx, -nz);
+
+            if (distToPlayer < 1.15 && Math.abs(player.pos.y) < 1.6) {
+              tc.chasing = false;
+              handleCaughtOrHazard(tc.name);
+            }
+          } else {
+            tc.coneMat.color.setHex(0xfbbf24);
+            tc.coneMat.opacity = 0.14;
+
+            if (tc.patrolAxis === 'x') {
+              tc.group.position.x += tc.dir * tc.speed * dt;
+              if (tc.group.position.x > tc.patrolMax) {
+                tc.group.position.x = tc.patrolMax;
+                tc.dir = -1;
+              } else if (tc.group.position.x < tc.patrolMin) {
+                tc.group.position.x = tc.patrolMin;
+                tc.dir = 1;
+              }
+              tc.group.rotation.y = tc.dir > 0 ? -Math.PI / 2 : Math.PI / 2;
+            }
+          }
+        }
+
+        chaseOverlay.classList.toggle('hidden', !anyChasing);
+
+        // Kontrollera om spelaren nått utgången
+        if (player.pos.z <= EXIT_Z + 1.8 && Math.abs(player.pos.x) < 2.6) {
+          finishGame();
+          return;
+        }
+
+        // Uppdatera HUD
+        const activeRoom = isInsideRoomXZ(player.pos.x, player.pos.z);
+        state.zoneName = activeRoom || `Korridor (Nivå ${state.level})`;
+        hudZone.textContent = state.zoneName;
+        hudLevel.textContent = `Nivå ${state.level} / ${TOTAL_LEVELS}`;
+        hudTime.textContent = formatTime(state.elapsed);
+        staminaBar.style.width = `${Math.round(state.stamina)}%`;
+
+        const solvedCount = schoolTasks.filter((t) => t.solved).length;
+        hudTasks.textContent = `${solvedCount}/${schoolTasks.length}`;
+
+        if (state.perkType === 'speed') {
+          hudPerk.textContent = `Snabb fart (${state.perkTimer.toFixed(1)}s)`;
+        } else if (state.perkType === 'jump') {
+          hudPerk.textContent = `Högt hopp (${state.perkTimer.toFixed(1)}s)`;
+        } else if (state.perkType === 'stealth') {
+          hudPerk.textContent = `Smygläge (${state.perkTimer.toFixed(1)}s)`;
+        } else {
+          hudPerk.textContent = 'Ingen aktiv';
+        }
+        hudShield.classList.toggle('hidden', !state.hasShield);
+
+        // Uppdatera skugg- och kameraposition
+        dirLight.target.position.set(player.pos.x, 0, player.pos.z);
+        dirLight.position.set(player.pos.x + 12, 24, player.pos.z + 10);
+
+        const camDist = 6.2;
+        const horizDist = Math.cos(camPitch) * camDist;
+        const vertDist = Math.sin(camPitch) * camDist;
+
+        camera.position.set(
+          player.pos.x + Math.sin(camYaw) * horizDist,
+          player.pos.y + 1.45 + vertDist,
+          player.pos.z + Math.cos(camYaw) * horizDist
+        );
+        camera.lookAt(player.pos.x, player.pos.y + 1.25, player.pos.z - 1.5);
+
+        renderer.render(scene, camera);
+      }
+
+      // --- ANIMATIONSLOOP & RESIZE ---
+      let lastFrameTime = performance.now();
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+        lastFrameTime = now;
+
+        try {
+          update(dt);
+        } catch (_err) {
+          // Säkerhetsfångst så renderingsloopen aldrig fryser
+        }
+      }
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        updateTouchVisibility();
+      });
+
+      // Initiera standard-skin och värld direkt så 3D-scenen syns i bakgrunden
+      applySkinSelection('boy');
+      buildSchoolWorld();
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
